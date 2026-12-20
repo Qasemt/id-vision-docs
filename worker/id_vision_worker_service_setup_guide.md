@@ -242,85 +242,97 @@ A license issued by a partner company from the `/maintenance/` page carries that
 
 ## ⚙️ Configuring Face Recognition (`/config/face_recognition`)
 
-Face-recognition tuning has its own dedicated page in the worker's admin UI — `/config/face_recognition` — separate from the general **Config** page. It edits the `face_recognition:` section of the worker's `config.yaml` through form fields instead of hand-editing YAML, and includes a live **📊 Visual Guide** (a collapsible panel above the form) that redraws a pipeline diagram and threshold dials as you type, before you save, so you can see the effect of a value before committing to it.
+Face-recognition tuning has its own page in the worker's admin UI, `/config/face_recognition`, separate from the general **Config** page. It edits the `face_recognition:` section of the worker's `config.yaml` through form fields, so you do not hand-edit YAML.
 
-> **Important for installers:** most fields here directly control detection accuracy versus false-positive/false-negative rate on site. Read each field's description below (or hover the ℹ️ icon next to it in the UI, which shows the same text) before changing it, and change one group at a time so you can attribute any behavior change to the right setting. Most changes require an **application restart** to take effect — the page shows this warning at the top.
+> **Important for installers:** most fields here trade detection accuracy against false positives and false negatives on site. Change one field at a time so you can tell which setting caused a change in behavior. Most changes take effect only after an **application restart**.
+
+### How the page works
+
+The fields are split into five tabs: **Face quality**, **Duplicates**, **Frame gate**, **Rate limit**, and **General**. The page remembers the open tab after you save.
+
+In the first four tabs, each field is a row on the left. Click a row (or its input) to show that field's picture on the right:
+
+- The picture is a row of example cards, each labeled with a value. The labels go from the lowest to the highest value in the field's useful range, for example `0°` to `90°` of head turn.
+- The page draws a **green** frame around each card that your current value lets through and a **red** frame around each card it stops. The frames update while you type, before you save.
+- **Check Frame Interval** uses **blue** frames instead: they mark the cards inside the interval range, from normal load to high load.
+- A yellow note under the picture tells you when a switch (for example **Reject Low-Quality Faces**) turns the check off. All cards then show green.
+- Click the picture to open it larger.
+
+**Save Changes** at the bottom of the page saves the fields in every tab at once.
 
 ### Detection pipeline (what order things are checked)
 
-`Frame → Motion Gate → Face Found (detector) → Angle / Eye Check → Duplicate Check → Saved & Sent to hub`
+`Frame → Frame gate → Face found (face detector) → Face quality → Duplicates → Rate limit → Saved & sent to hub`
 
-The field groups below are named after the pipeline stage they gate.
+### 🙂 Face quality tab
 
-### General
-
-| Field | Config key | Default | Description |
-| ----- | ---------- | ------: | ------------ |
-| Consumer Threads | `num_consumer_threads` | `3` | Number of worker threads consuming frames from the detection queue after the motion gate. |
-| Frame Min Diff | `frame_min_diff_threshold` | `5` | Motion-diff sensitivity for the frame gate ahead of face detection. Values below `1` are raised to `1` automatically at startup. |
-
-### ⏱️ Check-Interval Guard (adaptive load-shedding)
-
-Widens the gap between face-detection checks when the processing queue is under load, then relaxes it back down once the queue drains — so a burst of traffic doesn't overwhelm detection.
+A face that fails one of these checks is skipped, and the camera waits for a better frame.
 
 | Field | Config key | Default | Description |
 | ----- | ---------- | ------: | ------------ |
-| Check Frame Interval | `check_frame_interval` | `15` | How many frames pass between face-detection checks under normal load. |
-| Max Interval Multiplier | `check_interval_max_multiplier` | `4` | Under high queue load, **Check Frame Interval** is widened up to `Check Frame Interval × this multiplier`, so fewer motion-passing frames get queued. It relaxes back down once the queue drains below **Low Load Ratio**. |
-| High Load Ratio | `check_interval_high_load_ratio` | `0.8` | Fraction of queue capacity (`0`–`1`) that counts as "high load" — once the queue fills past this, the check interval starts widening toward the max multiplier. |
-| Low Load Ratio | `check_interval_low_load_ratio` | `0.4` | Fraction of queue capacity (`0`–`1`) that counts as "low load" — once the queue drains below this, the check interval relaxes back to its base value. |
-| Max Queue Size | `check_interval_max_queue_size` | `400` | Capacity of the frame queue between the camera reader and the face-detection threads. High/Low Load Ratio are fractions of this number (e.g. `0.8 × 400 = 320` queued frames counts as high load). |
+| **Reject Low-Quality Faces** | `reject_low_quality_faces` | `true` | **Master switch for every check in this tab.** OFF: every detected face is used, whatever its angle, size, sharpness, or detection score. |
+| Rejection Yaw (°) | `rejection_threshold_yaw` | `32.0` | How far a face may turn left or right and still be used. Picture cards: `0°`–`90°`. |
+| Rejection Pitch (°) | `rejection_threshold_pitch` | `15.0` | How far a face may tilt up or down and still be used. Checked only while **Enable Pitch Check** is ON. Picture cards: `40° down`–`40° up`. |
+| Enable Pitch Check | `enable_pitch_check` | `true` | Shown under **Rejection Pitch**. OFF: tilt is never checked. **Renamed** from `ignore_pitch_deviation`. Old configs are **not** migrated automatically: after upgrading from a version that saved `ignore_pitch_deviation`, check this switch on the page. |
+| Min Eye Ratio | `min_eye_ratio` | `0.32` | Eye distance divided by face width: how front-facing the face is. It is **not** about blinking or closed eyes. Lower values let more turned faces through. Picture cards: `0.10`–`0.45`. |
+| Min Detection Score | `min_det_score` | `0.5` | The face detector's confidence (`0`–`1`) that the area really is a face. Catches hair, the back of a head, or face-like shadows. Picture cards: `0.10`–`0.95`. |
+| Min Face Area Ratio | `min_face_area_ratio` | `0.01` | Smallest face box as a share of the whole frame (`0.01` = 1%). Faces too far from the camera are skipped. Picture cards: `0.002`–`0.10`. |
+| Max Face Area Ratio | `max_face_area_ratio` | `1.0` | Largest face box as a share of the frame. Catches a large shadow or plant misdetected as a face. `1.0` = no limit. Set it per camera after you see a false detection in **Captured Faces** or **Face Tuning**. Picture cards: `0.05`–`1.0`. |
+| Min Blur Variance | `min_blur_variance` | `15.0` | Sharpness of the face (higher = sharper). Low-resolution or heavily compressed cameras may need a lower value. Picture cards: `2`–`150`. |
 
-### 🚦 Capture Rate Limit
+**↺ Reset Quality Thresholds** (under the fields) sets the six thresholds in this tab back to the factory defaults. It does not change the other tabs.
 
-Caps how many new (non-duplicate) faces a camera may log per rolling time window — protects against a flood of genuinely distinct new faces at a crowded event, which neither the motion-diff fields above nor Duplicate Detection below can filter, since each such face really is a new person.
+### 🧬 Duplicates tab
 
-| Field | Config key | Default | Description |
-| ----- | ---------- | ------: | ------------ |
-| Enable Capture Rate Limit | `capture_rate_limit_enabled` | `true` | Master switch for this group. |
-| Max Captures | `capture_rate_limit_max_captures` | `30` | Maximum new faces logged per camera within the rolling window below. |
-| Window (s) | `capture_rate_limit_window_seconds` | `60` | Length, in seconds, of the rolling window **Max Captures** applies to. |
-
-These are the **defaults for all cameras**; per-camera overrides are set on the Camera config page (`/config/camera`).
-
-### 🧬 Duplicate Detection
+A face that matches one seen a moment ago on the same camera is not logged again.
 
 | Field | Config key | Default | Description |
 | ----- | ---------- | ------: | ------------ |
-| Similarity Threshold | `similarity_threshold` | `0.62` | How close two faces need to be to count as the same person. Lower = stricter (harder to match, more faces logged as new/different people); higher = looser (easier to match, more faces treated as a repeat of someone already seen). |
-| Similarity Timeout (s) | `similarity_timeout_seconds` | `30` | How long, in seconds, the worker remembers a face after seeing it. Seeing the same person again within this window is treated as a repeat and not re-logged. Larger = fewer duplicate entries for someone staying in view; smaller = more frequent re-logging of the same person. |
+| Similarity Threshold | `similarity_threshold` | `0.62` | Two faces closer than this count as the same person. Lower = stricter: more faces are logged as new people. Higher = looser: more faces count as a repeat. Picture cards show the distance between two faces: `0.2` (same person) – `1.0` (clearly different person). |
+| Similarity Timeout (s) | `similarity_timeout_seconds` | `30` | How long, in seconds, a face is remembered. The same person seen again within this time is not logged again. Picture cards: `0 s`–`120 s`. |
 
-### 📐 Pose & Eye Rejection
+### 🎞️ Frame gate tab
 
-| Field | Config key | Default | Description |
-| ----- | ---------- | ------: | ------------ |
-| **Reject Low-Quality Faces** | `reject_low_quality_faces` | `true` | **Master switch for this whole group.** ON: enables the head-turn, tilt, and eye-position checks below, so turned or tilted faces get rejected. OFF: every detected face is accepted regardless of angle, and the three checks below don't run. |
-| Rejection Yaw (°) | `rejection_threshold_yaw` | `32.0` | How far a face can turn left/right and still be accepted. Turned further than this, the face is rejected. |
-| Min Eye Ratio | `min_eye_ratio` | `0.32` | Front-facing check based on how far apart the eyes appear relative to face width — **not** about blinking or closed eyes. A face turned too far to the side (eyes appear closer together) is rejected below this value. |
-| Rejection Pitch (°) | `rejection_threshold_pitch` | `15` | How far a face can tilt up/down and still be accepted — enforced only while **Enable Pitch Check** (below) is ON. |
-| Enable Pitch Check | `enable_pitch_check` | `true` | ON: the tilt check above is enforced. OFF: tilt is never checked, regardless of how tilted the face is. **Renamed** from `ignore_pitch_deviation` (the old name read as the inverse of what it did — `true` already meant "pitch is checked"). Old configs are **not** automatically migrated: if upgrading from a version that shipped `ignore_pitch_deviation` in a saved `config.yaml`, re-check this switch on `/config/face_recognition` after upgrading. |
-
-### 🔍 Detection Quality Rejection
-
-Rejects low-quality detections (blurry, tiny, or low-confidence) before they reach the hub — independent of, and in addition to, the pose/eye checks above.
+Decides which camera frames are searched for faces at all. Fewer frames means less CPU per camera.
 
 | Field | Config key | Default | Description |
 | ----- | ---------- | ------: | ------------ |
-| Min Detection Score | `min_det_score` | `0.5` | The face detector's own confidence (`0`–`1`) that a detected region is really a face. Detections scoring below this are rejected — catches things like hair, ears, or partial occlusions being mistaken for a face. |
-| Min Face Area Ratio | `min_face_area_ratio` | `0.01` | Minimum size of the detected face box relative to the full frame area (e.g. `0.01` = 1% of the frame). Rejects faces too small/far away to be reliably identified. |
-| Min Blur Variance | `min_blur_variance` | `15.0` | Sharpness of the face crop, measured as Laplacian variance (higher = sharper). Faces blurrier than this are rejected. Tune per camera — low-resolution or heavily compressed streams may need a lower value. |
+| Frame Min Diff | `frame_min_diff_threshold` | `15` | How much a frame must change from the previous one to be searched for faces. Values below `1` are raised to `1` at startup. Picture cards: `1` (nothing moves) – `60` (several people close to the camera). |
+| Check Frame Interval | `check_frame_interval` | `15` | Every how many frames one is sent to face detection under normal load. Picture cards: every `1`–`60` frames. |
+| Max Interval Multiplier | `check_interval_max_multiplier` | `4` | Under high load the interval widens up to `Check Frame Interval × this value`, and narrows again once the queue drains. The row shows the resulting range, for example `15–60` frames. |
 
-### Other toggles
+The **Load shedding** fields under the picture have no picture:
 
 | Field | Config key | Default | Description |
 | ----- | ---------- | ------: | ------------ |
-| Use GPU (CUDA) | `use_gpu` | `false` | Runs face detection/embedding on a CUDA GPU instead of CPU. |
+| High Load Ratio | `check_interval_high_load_ratio` | `0.8` | Share of the queue (`0`–`1`) that counts as high load. Above it, the check interval starts widening. |
+| Low Load Ratio | `check_interval_low_load_ratio` | `0.4` | Share of the queue below which the check interval narrows back to its base value. |
+| Max Queue Size | `check_interval_max_queue_size` | `400` | Frames waiting for face detection. The page shows both ratios as frame counts, for example `0.8 × 400 = 320` frames for high load. |
+
+### 🚦 Rate limit tab
+
+Caps how many new (non-duplicate) faces a camera may log in a rolling time window. It protects against a flood of new faces at a crowded event, which the frame gate and duplicate check cannot filter, because each face really is a new person.
+
+| Field | Config key | Default | Description |
+| ----- | ---------- | ------: | ------------ |
+| Enable Capture Rate Limit | `capture_rate_limit_enabled` | `true` | Master switch for this tab. |
+| Max Captures | `capture_rate_limit_max_captures` | `30` | New faces a camera may log within the window below. |
+| Window (s) | `capture_rate_limit_window_seconds` | `60` | Length, in seconds, of the rolling window. The row shows the limit as faces per minute, which the picture cards (`5`–`120` faces per minute) are compared against. |
+
+These are the **defaults for all cameras**. Set per-camera overrides on the Camera config page (`/config/camera`).
+
+### ⚙️ General tab
+
+| Field | Config key | Default | Description |
+| ----- | ---------- | ------: | ------------ |
+| Consumer Threads | `num_consumer_threads` | `3` | Face-detection threads per camera. |
+| Use GPU (CUDA) | `use_gpu` | `false` | Runs face detection on a CUDA GPU instead of the CPU. |
 | Age Estimation | `age_estimation_enabled` | `false` | Estimates and logs an approximate age for each detected face. |
 | Enable Face-Recognition Logging | `loggin_enable_face_recognition` | `false` | Extra diagnostic logging for the face-recognition pipeline. |
 
 ### Where these are stored in `config.yaml`
 
-The **Check-Interval Guard** and **Capture Rate Limit** groups above are stored nested under `face_recognition.guards` (`guards.check_interval.*`, `guards.capture_rate_limit.*`); **Frame Min Diff** is stored under `guards.frame_diff.frame_min_diff_threshold`. Everything else in this section is a flat key directly under `face_recognition:`. Per-camera overrides sent from the hub's camera metadata still use flat keys (`frame_min_diff_threshold`, `capture_rate_limit_enabled`, `capture_rate_limit_max_captures`, `capture_rate_limit_window_seconds`) and are merged into the nested `guards` structure automatically — no change needed on the hub side.
+The **Check Frame Interval**, **Load shedding** and **Rate limit** fields are stored under `face_recognition.guards` (`guards.check_interval.*`, `guards.capture_rate_limit.*`). **Frame Min Diff** is stored under `guards.frame_diff.frame_min_diff_threshold`. Every other field on this page is a flat key directly under `face_recognition:`. Per-camera overrides sent from the hub's camera metadata still use flat keys (`frame_min_diff_threshold`, `capture_rate_limit_enabled`, `capture_rate_limit_max_captures`, `capture_rate_limit_window_seconds`) and are merged into the `guards` structure automatically. No change is needed on the hub.
 
 ---
 
@@ -427,4 +439,4 @@ These apply to every camera (there is no per-camera override for this section).
 ---
 
 **Author:** Qasem Taheri
-**Last Updated:** November 2026
+**Last Updated:** December 2026
