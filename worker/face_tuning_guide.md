@@ -49,7 +49,7 @@ Plain-language explanation for the install team, with the range of values the so
 | **Min Face Area** (`min_face_area_ratio`) | Smallest face size allowed, as a fraction of the whole frame. Rejects faces too small/far away to identify reliably. | 0 | 1 | 0.01 (1% of frame) |
 | **Max Face Area** (`max_face_area_ratio`) | Largest face size allowed, as a fraction of the whole frame. Rejects oversized false detections (e.g. a misdetected shadow or object). | 0 | 1 | 1.0 (no cap) |
 | **Min Blur** (`min_blur_variance`) | Minimum sharpness of the face crop (higher = sharper required). Rejects motion-blurred or out-of-focus captures. | 0 | *(no software limit — sharper images can score arbitrarily higher)* | 15.0 |
-| **Frame Min Diff** (`frame_min_diff_threshold`) | How much a frame must change from the previous one before the worker even looks at it for faces. Lower = catches slower movement but uses more CPU. | 1 *(anything lower is auto-raised to 1 at startup)* | *(no software limit)* | 5 |
+| **Frame Min Diff** (`frame_min_diff_threshold`) | How much a frame must change from the last searched one before the worker even looks at it for faces. Lower = catches slower movement but uses more CPU. | 1 *(anything lower is auto-raised to 1 at startup)* | *(no software limit)* | 5 |
 | **Max Captures** (`capture_rate_limit_max_captures`) | How many *new* (never-seen-before) faces this camera may log within the **Window** below — protects against a flood at a crowded entrance. | 1 | *(no software limit)* | 30 |
 | **Window (s)** (`capture_rate_limit_window_seconds`) | Length of the rolling time window **Max Captures** applies to, in seconds. | 1 | *(no software limit)* | 60 |
 

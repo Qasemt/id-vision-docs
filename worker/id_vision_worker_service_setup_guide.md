@@ -297,8 +297,8 @@ Decides which camera frames are searched for faces at all. Fewer frames means le
 
 | Field | Config key | Default | Description |
 | ----- | ---------- | ------: | ------------ |
-| Frame Min Diff | `frame_min_diff_threshold` | `15` | How much a frame must change from the previous one to be searched for faces. Values below `1` are raised to `1` at startup. Picture cards: `1` (nothing moves) – `60` (several people close to the camera). |
-| Check Frame Interval | `check_frame_interval` | `15` | Every how many frames one is sent to face detection under normal load. Picture cards: every `1`–`60` frames. |
+| Frame Min Diff | `frame_min_diff_threshold` | `15` | How much a frame must change from the last searched one to be searched for faces. Values below `1` are raised to `1` at startup. Picture cards: `1` (nothing moves) – `60` (several people close to the camera). |
+| Check Frame Interval | `check_frame_interval` | `15` | At least this many frames lie between two frames sent to face detection under normal load. A change in between is not lost: the next allowed frame is still compared with the last searched one. Picture cards: every `1`–`60` frames. |
 | Max Interval Multiplier | `check_interval_max_multiplier` | `4` | Under high load the interval widens up to `Check Frame Interval × this value`, and narrows again once the queue drains. The row shows the resulting range, for example `15–60` frames. |
 
 The **Load shedding** fields under the picture have no picture:
